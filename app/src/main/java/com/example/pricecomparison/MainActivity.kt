@@ -22,7 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -52,34 +52,71 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            PriceComparisonTheme {
-                PriceComparisonApp()
+            val themeState = remember { mutableStateOf(ThemeMode.DARK) }
+            PriceComparisonTheme(themeMode = themeState.value) {
+                PriceComparisonApp(themeState)
             }
         }
     }
 }
 
 // ==================== THEME ====================
+enum class ThemeMode {
+    LIGHT, DARK
+}
+
 @Composable
-fun PriceComparisonTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Color(0xFF6C63FF),
-            secondary = Color(0xFFFF6584),
-            tertiary = Color(0xFF4CAF50),
-            background = Color(0xFF0F0F1E),
-            surface = Color(0xFF1A1A2E),
+fun PriceComparisonTheme(
+    themeMode: ThemeMode = ThemeMode.DARK,
+    content: @Composable () -> Unit
+) {
+    val colorScheme = when (themeMode) {
+        ThemeMode.LIGHT -> lightColorScheme(
+            primary = Color(0xFF000000),
+            secondary = Color(0xFF1A1A1A),
+            tertiary = Color(0xFF4A4A4A),
+            background = Color(0xFFF5F5F5),
+            surface = Color(0xFFFFFFFF),
             onPrimary = Color.White,
             onSecondary = Color.White,
-            onBackground = Color(0xFFE0E0E0),
-            onSurface = Color(0xFFE0E0E0),
-        ),
+            onBackground = Color(0xFF000000),
+            onSurface = Color(0xFF000000),
+            outline = Color(0xFFE0E0E0)
+        )
+        ThemeMode.DARK -> darkColorScheme(
+            primary = Color(0xFFFFFFFF),
+            secondary = Color(0xFFE0E0E0),
+            tertiary = Color(0xFFB0B0B0),
+            background = Color(0xFF000000),
+            surface = Color(0xFF1A1A1A),
+            onPrimary = Color.Black,
+            onSecondary = Color.Black,
+            onBackground = Color(0xFFFFFFFF),
+            onSurface = Color(0xFFFFFFFF),
+            outline = Color(0xFF2A2A2A)
+        )
+    }
+
+    MaterialTheme(
+        colorScheme = colorScheme,
         typography = Typography(),
         content = content
     )
 }
 
 // ==================== DATA MODELS ====================
+data class User(
+    val id: String,
+    val name: String,
+    val email: String,
+    val photoUrl: String? = null,
+    val authProvider: AuthProvider = AuthProvider.EMAIL
+)
+
+enum class AuthProvider {
+    EMAIL, GOOGLE
+}
+
 data class Product(
     val id: Int,
     val name: String,
@@ -94,7 +131,9 @@ data class Product(
     val location: String,
     val inStock: Boolean,
     val discount: Int,
-    val url: String
+    val url: String,
+    val deliveryTime: String = "2-3 days",
+    val freeDelivery: Boolean = false
 )
 
 data class Category(
@@ -104,28 +143,84 @@ data class Category(
     val productCount: Int
 )
 
+data class PriceComparison(
+    val seller: String,
+    val price: Double,
+    val rating: Float,
+    val inStock: Boolean,
+    val deliveryTime: String,
+    val url: String
+)
+
 enum class SortOption {
     PRICE_LOW_TO_HIGH,
     PRICE_HIGH_TO_LOW,
     RATING,
     POPULARITY,
-    NEWEST
+    NEWEST,
+    DISCOUNT
+}
+
+// ==================== APP STATE ====================
+class AppState {
+    var currentUser by mutableStateOf<User?>(null)
+    var isLoggedIn by mutableStateOf(false)
+    val favorites = mutableStateListOf<Int>()
+    val cartItems = mutableStateListOf<Product>()
+
+    fun login(user: User) {
+        currentUser = user
+        isLoggedIn = true
+    }
+
+    fun logout() {
+        currentUser = null
+        isLoggedIn = false
+        favorites.clear()
+        cartItems.clear()
+    }
+
+    fun toggleFavorite(productId: Int) {
+        if (favorites.contains(productId)) {
+            favorites.remove(productId)
+        } else {
+            favorites.add(productId)
+        }
+    }
+
+    fun addToCart(product: Product) {
+        if (!cartItems.contains(product)) {
+            cartItems.add(product)
+        }
+    }
+
+    fun removeFromCart(product: Product) {
+        cartItems.remove(product)
+    }
 }
 
 // ==================== NAVIGATION ====================
-sealed class Screen(val route: String, val title: String, val icon: ImageVector) {
-    object Login : Screen("login", "Login", Icons.Default.Login)
-    object Register : Screen("register", "Register", Icons.Default.PersonAdd)
-    object Home : Screen("home", "Home", Icons.Default.Home)
-    object Search : Screen("search", "Search", Icons.Default.Search)
-    object Categories : Screen("categories", "Categories", Icons.Default.Category)
-    object ProductList : Screen("productList", "Products", Icons.Default.ShoppingBag)
-    object ProductDetail : Screen("productDetail/{productId}", "Details", Icons.Default.Info)
-    object Favorites : Screen("favorites", "Favorites", Icons.Default.Favorite)
-    object Cart : Screen("cart", "Cart", Icons.Default.ShoppingCart)
-    object Profile : Screen("profile", "Profile", Icons.Default.Person)
-    object Settings : Screen("settings", "Settings", Icons.Default.Settings)
-    object About : Screen("about", "About", Icons.Default.Info)
+sealed class Screen(val route: String) {
+    object Login : Screen("login")
+    object Register : Screen("register")
+    object Home : Screen("home")
+    object Search : Screen("search")
+    object Categories : Screen("categories")
+    object ProductList : Screen("productList/{category}") {
+        fun createRoute(category: String) = "productList/$category"
+    }
+    object ProductDetail : Screen("productDetail/{productId}") {
+        fun createRoute(productId: Int) = "productDetail/$productId"
+    }
+    object PriceComparison : Screen("priceComparison/{productId}") {
+        fun createRoute(productId: Int) = "priceComparison/$productId"
+    }
+    object Favorites : Screen("favorites")
+    object Cart : Screen("cart")
+    object Profile : Screen("profile")
+    object Settings : Screen("settings")
+    object Deals : Screen("deals")
+    object Notifications : Screen("notifications")
 }
 
 // ==================== MOCK DATA ====================
@@ -135,7 +230,7 @@ object MockData {
         "Sports", "Beauty", "Toys", "Groceries"
     )
 
-    private val sellers = listOf(
+    val sellers = listOf(
         "Daraz Bangladesh", "Pickaboo", "Othoba.com", "Ajkerdeal",
         "Bagdoom", "Rokomari", "Chaldal", "Evaly"
     )
@@ -176,30 +271,32 @@ object MockData {
         )
     )
 
-    fun generateProducts(count: Int = 50): List<Product> {
+    fun generateProducts(count: Int = 50, category: String? = null): List<Product> {
         return (1..count).map { id ->
-            val category = categories.random()
-            val names = productNames[category] ?: listOf("Product $id")
+            val productCategory = category ?: categories.random()
+            val names = productNames[productCategory] ?: listOf("Product $id")
             val name = names.random()
             val price = Random.nextDouble(500.0, 50000.0)
-            val discount = Random.nextInt(5, 50)
+            val discount = Random.nextInt(5, 70)
             val originalPrice = price / (1 - discount / 100.0)
 
             Product(
                 id = id,
                 name = name,
-                description = "High quality $name available in Dhaka, Bangladesh. Original product with warranty and fast delivery.",
+                description = "High quality $name available in Dhaka, Bangladesh. Original product with warranty and fast delivery. Best price guaranteed.",
                 price = price,
                 originalPrice = originalPrice,
-                rating = Random.nextFloat() * 2 + 3, // 3-5 stars
+                rating = Random.nextFloat() * 2 + 3,
                 reviews = Random.nextInt(10, 500),
                 image = "https://picsum.photos/seed/$id/400/400",
-                category = category,
+                category = productCategory,
                 seller = sellers.random(),
                 location = locations.random(),
-                inStock = Random.nextBoolean() || Random.nextBoolean(), // 75% in stock
+                inStock = Random.nextBoolean() || Random.nextBoolean(),
                 discount = discount,
-                url = "https://www.daraz.com.bd/products/search-$id"
+                url = "https://www.daraz.com.bd/products/search-$id",
+                deliveryTime = listOf("1-2 days", "2-3 days", "3-5 days").random(),
+                freeDelivery = Random.nextBoolean()
             )
         }
     }
@@ -220,22 +317,36 @@ object MockData {
             )
         }
     }
+
+    fun generatePriceComparisons(productId: Int): List<PriceComparison> {
+        val basePrice = Random.nextDouble(5000.0, 20000.0)
+        return sellers.shuffled().take(5).mapIndexed { index, seller ->
+            PriceComparison(
+                seller = seller,
+                price = basePrice * (0.9 + index * 0.1),
+                rating = Random.nextFloat() * 2 + 3,
+                inStock = Random.nextBoolean() || Random.nextBoolean(),
+                deliveryTime = listOf("1-2 days", "2-3 days", "3-5 days").random(),
+                url = "https://www.daraz.com.bd/products/$productId"
+            )
+        }.sortedBy { it.price }
+    }
 }
 
 // ==================== MAIN APP ====================
 @Composable
-fun PriceComparisonApp() {
+fun PriceComparisonApp(themeState: MutableState<ThemeMode>) {
     val navController = rememberNavController()
-    var isLoggedIn by remember { mutableStateOf(false) }
+    val appState = remember { AppState() }
 
     NavHost(
         navController = navController,
-        startDestination = if (isLoggedIn) Screen.Home.route else Screen.Login.route
+        startDestination = if (appState.isLoggedIn) Screen.Home.route else Screen.Login.route
     ) {
         composable(Screen.Login.route) {
             LoginScreen(
-                onLoginSuccess = {
-                    isLoggedIn = true
+                onLoginSuccess = { user ->
+                    appState.login(user)
                     navController.navigate(Screen.Home.route) {
                         popUpTo(Screen.Login.route) { inclusive = true }
                     }
@@ -260,44 +371,54 @@ fun PriceComparisonApp() {
         }
 
         composable(Screen.Home.route) {
-            MainScreen(navController)
+            MainScreen(navController, appState, themeState)
         }
 
         composable(Screen.Search.route) {
-            SearchScreen(navController)
+            SearchScreen(navController, appState)
         }
 
         composable(Screen.Categories.route) {
             CategoriesScreen(navController)
         }
 
-        composable(Screen.ProductList.route) {
-            ProductListScreen(navController)
+        composable(Screen.ProductList.route) { backStackEntry ->
+            val category = backStackEntry.arguments?.getString("category") ?: "All"
+            ProductListScreen(navController, appState, category)
         }
 
         composable(Screen.ProductDetail.route) { backStackEntry ->
             val productId = backStackEntry.arguments?.getString("productId")?.toIntOrNull() ?: 1
-            ProductDetailScreen(navController, productId)
+            ProductDetailScreen(navController, appState, productId)
+        }
+
+        composable(Screen.PriceComparison.route) { backStackEntry ->
+            val productId = backStackEntry.arguments?.getString("productId")?.toIntOrNull() ?: 1
+            PriceComparisonScreen(navController, productId)
         }
 
         composable(Screen.Favorites.route) {
-            FavoritesScreen(navController)
+            FavoritesScreen(navController, appState)
         }
 
         composable(Screen.Cart.route) {
-            CartScreen(navController)
+            CartScreen(navController, appState)
         }
 
         composable(Screen.Profile.route) {
-            ProfileScreen(navController)
+            ProfileScreen(navController, appState)
         }
 
         composable(Screen.Settings.route) {
-            SettingsScreen(navController)
+            SettingsScreen(navController, themeState)
         }
 
-        composable(Screen.About.route) {
-            AboutScreen(navController)
+        composable(Screen.Deals.route) {
+            DealsScreen(navController, appState)
+        }
+
+        composable(Screen.Notifications.route) {
+            NotificationsScreen(navController)
         }
     }
 }
@@ -306,10 +427,10 @@ fun PriceComparisonApp() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(
-    onLoginSuccess: () -> Unit,
+    onLoginSuccess: (User) -> Unit,
     onNavigateToRegister: () -> Unit
 ) {
-    var username by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
@@ -320,15 +441,7 @@ fun LoginScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF0F0F1E),
-                        Color(0xFF1A1A2E),
-                        Color(0xFF6C63FF).copy(alpha = 0.3f)
-                    )
-                )
-            )
+            .background(MaterialTheme.colorScheme.background)
     ) {
         Column(
             modifier = Modifier
@@ -339,45 +452,56 @@ fun LoginScreen(
             verticalArrangement = Arrangement.Center
         ) {
             // Logo
-            Icon(
-                imageVector = Icons.Default.ShoppingBag,
-                contentDescription = "Logo",
-                modifier = Modifier.size(100.dp),
-                tint = Color(0xFF6C63FF)
-            )
+            Box(
+                modifier = Modifier
+                    .size(100.dp)
+                    .background(
+                        MaterialTheme.colorScheme.onBackground,
+                        CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CompareArrows,
+                    contentDescription = "Logo",
+                    modifier = Modifier.size(50.dp),
+                    tint = MaterialTheme.colorScheme.background
+                )
+            }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
             Text(
                 text = "MarketBujho",
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = MaterialTheme.colorScheme.onBackground
             )
 
             Text(
-                text = "Dhaka, Bangladesh",
+                text = "Find the best deals in Bangladesh",
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.Gray
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
             )
 
             Spacer(modifier = Modifier.height(48.dp))
 
-            // Username Field
+            // Email Field
             OutlinedTextField(
-                value = username,
+                value = email,
                 onValueChange = {
-                    username = it
+                    email = it
                     errorMessage = ""
                 },
-                label = { Text("Username") },
-                leadingIcon = { Icon(Icons.Default.Person, null) },
+                label = { Text("Email") },
+                leadingIcon = { Icon(Icons.Default.Email, null) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color(0xFF6C63FF),
-                    unfocusedBorderColor = Color.Gray
-                )
+                    focusedBorderColor = MaterialTheme.colorScheme.onBackground,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                ),
+                shape = RoundedCornerShape(12.dp)
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -405,18 +529,28 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color(0xFF6C63FF),
-                    unfocusedBorderColor = Color.Gray
-                )
+                    focusedBorderColor = MaterialTheme.colorScheme.onBackground,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                ),
+                shape = RoundedCornerShape(12.dp)
             )
 
             if (errorMessage.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = errorMessage,
-                    color = Color(0xFFFF6584),
+                    color = Color.Red,
                     style = MaterialTheme.typography.bodySmall
                 )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            TextButton(
+                onClick = { /* Forgot password */ },
+                modifier = Modifier.align(Alignment.End)
+            ) {
+                Text("Forgot Password?", color = MaterialTheme.colorScheme.onBackground)
             }
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -424,15 +558,31 @@ fun LoginScreen(
             // Login Button
             Button(
                 onClick = {
-                    if (username == "admin" && password == "admin") {
-                        isLoading = true
-                        coroutineScope.launch {
-                            delay(1000)
-                            isLoading = false
-                            onLoginSuccess()
+                    when {
+                        email.isEmpty() || password.isEmpty() -> {
+                            errorMessage = "Please fill all fields"
                         }
-                    } else {
-                        errorMessage = "Invalid credentials. Use admin/admin"
+                        !android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches() -> {
+                            errorMessage = "Invalid email format"
+                        }
+                        password.length < 6 -> {
+                            errorMessage = "Password must be at least 6 characters"
+                        }
+                        else -> {
+                            isLoading = true
+                            coroutineScope.launch {
+                                delay(1500)
+                                isLoading = false
+                                onLoginSuccess(
+                                    User(
+                                        id = "1",
+                                        name = email.substringBefore("@"),
+                                        email = email,
+                                        authProvider = AuthProvider.EMAIL
+                                    )
+                                )
+                            }
+                        }
                     }
                 },
                 modifier = Modifier
@@ -440,53 +590,89 @@ fun LoginScreen(
                     .height(56.dp),
                 enabled = !isLoading,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF6C63FF)
+                    containerColor = MaterialTheme.colorScheme.onBackground,
+                    contentColor = MaterialTheme.colorScheme.background
                 ),
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(12.dp)
             ) {
                 if (isLoading) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(24.dp),
-                        color = Color.White
+                        color = MaterialTheme.colorScheme.background
                     )
                 } else {
-                    Text("Login", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Register Link
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Don't have an account?", color = Color.Gray)
-                TextButton(onClick = onNavigateToRegister) {
-                    Text("Register", color = Color(0xFF6C63FF))
+                    Text("Login", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Demo Credentials
-            Card(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = Color(0xFF6C63FF).copy(alpha = 0.2f)
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Divider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outline)
+                Text(
+                    "OR",
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                )
+                Divider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outline)
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Google Sign In Button
+            OutlinedButton(
+                onClick = {
+                    isLoading = true
+                    coroutineScope.launch {
+                        delay(1500)
+                        isLoading = false
+                        onLoginSuccess(
+                            User(
+                                id = "2",
+                                name = "Google User",
+                                email = "user@gmail.com",
+                                authProvider = AuthProvider.GOOGLE
+                            )
+                        )
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onBackground
                 )
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+                Icon(
+                    Icons.Default.AccountCircle,
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Text("Continue with Google", fontSize = 16.sp)
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Register Link
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Don't have an account?",
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                )
+                TextButton(onClick = onNavigateToRegister) {
                     Text(
-                        "Demo Credentials",
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF6C63FF)
+                        "Sign Up",
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.Bold
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text("Username: admin", color = Color.White)
-                    Text("Password: admin", color = Color.White)
                 }
             }
         }
@@ -500,27 +686,21 @@ fun RegisterScreen(
     onRegisterSuccess: () -> Unit,
     onNavigateToLogin: () -> Unit
 ) {
-    var username by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
+    var acceptTerms by remember { mutableStateOf(false) }
 
     val coroutineScope = rememberCoroutineScope()
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF0F0F1E),
-                        Color(0xFF1A1A2E),
-                        Color(0xFFFF6584).copy(alpha = 0.3f)
-                    )
-                )
-            )
+            .background(MaterialTheme.colorScheme.background)
     ) {
         Column(
             modifier = Modifier
@@ -534,7 +714,7 @@ fun RegisterScreen(
                 imageVector = Icons.Default.PersonAdd,
                 contentDescription = "Register",
                 modifier = Modifier.size(80.dp),
-                tint = Color(0xFFFF6584)
+                tint = MaterialTheme.colorScheme.onBackground
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -543,42 +723,59 @@ fun RegisterScreen(
                 text = "Create Account",
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = MaterialTheme.colorScheme.onBackground
+            )
+
+            Text(
+                text = "Join PriceMate today",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
             )
 
             Spacer(modifier = Modifier.height(32.dp))
 
             OutlinedTextField(
-                value = username,
-                onValueChange = { username = it },
-                label = { Text("Username") },
+                value = name,
+                onValueChange = {
+                    name = it
+                    errorMessage = ""
+                },
+                label = { Text("Full Name") },
                 leadingIcon = { Icon(Icons.Default.Person, null) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color(0xFFFF6584)
-                )
+                    focusedBorderColor = MaterialTheme.colorScheme.onBackground
+                ),
+                shape = RoundedCornerShape(12.dp)
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
             OutlinedTextField(
                 value = email,
-                onValueChange = { email = it },
+                onValueChange = {
+                    email = it
+                    errorMessage = ""
+                },
                 label = { Text("Email") },
                 leadingIcon = { Icon(Icons.Default.Email, null) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color(0xFFFF6584)
-                )
+                    focusedBorderColor = MaterialTheme.colorScheme.onBackground
+                ),
+                shape = RoundedCornerShape(12.dp)
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
             OutlinedTextField(
                 value = password,
-                onValueChange = { password = it },
+                onValueChange = {
+                    password = it
+                    errorMessage = ""
+                },
                 label = { Text("Password") },
                 leadingIcon = { Icon(Icons.Default.Lock, null) },
                 trailingIcon = {
@@ -595,15 +792,19 @@ fun RegisterScreen(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color(0xFFFF6584)
-                )
+                    focusedBorderColor = MaterialTheme.colorScheme.onBackground
+                ),
+                shape = RoundedCornerShape(12.dp)
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
             OutlinedTextField(
                 value = confirmPassword,
-                onValueChange = { confirmPassword = it },
+                onValueChange = {
+                    confirmPassword = it
+                    errorMessage = ""
+                },
                 label = { Text("Confirm Password") },
                 leadingIcon = { Icon(Icons.Default.Lock, null) },
                 visualTransformation = if (passwordVisible) VisualTransformation.None
@@ -611,19 +812,68 @@ fun RegisterScreen(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color(0xFFFF6584)
-                )
+                    focusedBorderColor = MaterialTheme.colorScheme.onBackground
+                ),
+                shape = RoundedCornerShape(12.dp)
             )
+
+            if (errorMessage.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = errorMessage,
+                    color = Color.Red,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = acceptTerms,
+                    onCheckedChange = { acceptTerms = it },
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = MaterialTheme.colorScheme.onBackground
+                    )
+                )
+                Text(
+                    "I accept the Terms & Conditions",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
+                )
+            }
 
             Spacer(modifier = Modifier.height(24.dp))
 
             Button(
                 onClick = {
-                    isLoading = true
-                    coroutineScope.launch {
-                        delay(1000)
-                        isLoading = false
-                        onRegisterSuccess()
+                    when {
+                        name.isEmpty() || email.isEmpty() || password.isEmpty() || confirmPassword.isEmpty() -> {
+                            errorMessage = "Please fill all fields"
+                        }
+                        !android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches() -> {
+                            errorMessage = "Invalid email format"
+                        }
+                        password.length < 6 -> {
+                            errorMessage = "Password must be at least 6 characters"
+                        }
+                        password != confirmPassword -> {
+                            errorMessage = "Passwords do not match"
+                        }
+                        !acceptTerms -> {
+                            errorMessage = "Please accept terms and conditions"
+                        }
+                        else -> {
+                            isLoading = true
+                            coroutineScope.launch {
+                                delay(1500)
+                                isLoading = false
+                                onRegisterSuccess()
+                            }
+                        }
                     }
                 },
                 modifier = Modifier
@@ -631,26 +881,34 @@ fun RegisterScreen(
                     .height(56.dp),
                 enabled = !isLoading,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFFFF6584)
+                    containerColor = MaterialTheme.colorScheme.onBackground,
+                    contentColor = MaterialTheme.colorScheme.background
                 ),
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(12.dp)
             ) {
                 if (isLoading) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(24.dp),
-                        color = Color.White
+                        color = MaterialTheme.colorScheme.background
                     )
                 } else {
-                    Text("Register", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Create Account", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Already have an account?", color = Color.Gray)
+                Text(
+                    "Already have an account?",
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                )
                 TextButton(onClick = onNavigateToLogin) {
-                    Text("Login", color = Color(0xFFFF6584))
+                    Text(
+                        "Login",
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
@@ -660,41 +918,47 @@ fun RegisterScreen(
 // ==================== MAIN SCREEN WITH BOTTOM NAV ====================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(navController: NavHostController) {
-    val bottomNavItems = listOf(
-        Screen.Home,
-        Screen.Search,
-        Screen.Categories,
-        Screen.Favorites,
-        Screen.Profile
-    )
-
+fun MainScreen(
+    navController: NavHostController,
+    appState: AppState,
+    themeState: MutableState<ThemeMode>
+) {
     var selectedItem by remember { mutableStateOf(0) }
 
+    val bottomNavItems = listOf(
+        Triple(0, Icons.Default.Home, "Home"),
+        Triple(1, Icons.Default.LocalOffer, "Deals"),
+        Triple(2, Icons.Default.Search, "Search"),
+        Triple(3, Icons.Default.Favorite, "Saved"),
+        Triple(4, Icons.Default.Person, "Profile")
+    )
+
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             NavigationBar(
-                containerColor = Color(0xFF1A1A2E),
-                contentColor = Color.White
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 8.dp
             ) {
-                bottomNavItems.forEachIndexed { index, screen ->
+                bottomNavItems.forEach { (index, icon, label) ->
                     NavigationBarItem(
                         icon = {
                             Icon(
-                                screen.icon,
-                                contentDescription = screen.title,
+                                icon,
+                                contentDescription = label,
                                 modifier = Modifier.size(24.dp)
                             )
                         },
-                        label = { Text(screen.title) },
+                        label = { Text(label, fontSize = 12.sp) },
                         selected = selectedItem == index,
                         onClick = { selectedItem = index },
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Color(0xFF6C63FF),
-                            selectedTextColor = Color(0xFF6C63FF),
-                            unselectedIconColor = Color.Gray,
-                            unselectedTextColor = Color.Gray,
-                            indicatorColor = Color(0xFF6C63FF).copy(alpha = 0.2f)
+                            selectedIconColor = MaterialTheme.colorScheme.onBackground,
+                            selectedTextColor = MaterialTheme.colorScheme.onBackground,
+                            unselectedIconColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f),
+                            unselectedTextColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f),
+                            indicatorColor = MaterialTheme.colorScheme.outline
                         )
                     )
                 }
@@ -703,11 +967,11 @@ fun MainScreen(navController: NavHostController) {
     ) { paddingValues ->
         Box(modifier = Modifier.padding(paddingValues)) {
             when (selectedItem) {
-                0 -> HomeScreen(navController)
-                1 -> SearchScreen(navController)
-                2 -> CategoriesScreen(navController)
-                3 -> FavoritesScreen(navController)
-                4 -> ProfileScreen(navController)
+                0 -> HomeScreen(navController, appState)
+                1 -> DealsScreen(navController, appState)
+                2 -> SearchScreen(navController, appState)
+                3 -> FavoritesScreen(navController, appState)
+                4 -> ProfileScreen(navController, appState)
             }
         }
     }
@@ -716,28 +980,26 @@ fun MainScreen(navController: NavHostController) {
 // ==================== HOME SCREEN ====================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(navController: NavHostController) {
+fun HomeScreen(navController: NavHostController, appState: AppState) {
     val products = remember { MockData.generateProducts() }
     val categories = remember { MockData.getCategories() }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0F0F1E))
+            .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
     ) {
         // Header
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(Color(0xFF6C63FF), Color(0xFFFF6584))
-                    )
-                )
-                .padding(24.dp)
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 2.dp
         ) {
-            Column {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -745,26 +1007,58 @@ fun HomeScreen(navController: NavHostController) {
                 ) {
                     Column {
                         Text(
-                            "Hello, Admin",
-                            style = MaterialTheme.typography.headlineSmall,
+                            "Hello, ${appState.currentUser?.name ?: "User"}",
+                            style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = MaterialTheme.colorScheme.onSurface
                         )
-                        Text(
-                            "📍 Dhaka, Bangladesh",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.8f)
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.LocationOn,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                "Dhaka, Bangladesh",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                            )
+                        }
                     }
 
-                    IconButton(
-                        onClick = { navController.navigate(Screen.Settings.route) }
-                    ) {
-                        Icon(
-                            Icons.Default.Settings,
-                            contentDescription = "Settings",
-                            tint = Color.White
-                        )
+                    Row {
+                        IconButton(onClick = { navController.navigate(Screen.Notifications.route) }) {
+                            BadgedBox(
+                                badge = {
+                                    Badge {
+                                        Text("3")
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    Icons.Default.Notifications,
+                                    contentDescription = "Notifications"
+                                )
+                            }
+                        }
+                        IconButton(onClick = { navController.navigate(Screen.Cart.route) }) {
+                            BadgedBox(
+                                badge = {
+                                    if (appState.cartItems.isNotEmpty()) {
+                                        Badge {
+                                            Text("${appState.cartItems.size}")
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    Icons.Default.ShoppingCart,
+                                    contentDescription = "Cart"
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -772,15 +1066,48 @@ fun HomeScreen(navController: NavHostController) {
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Featured Banner
+        // Search Bar
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .height(180.dp),
+                .padding(horizontal = 20.dp)
+                .clickable { navController.navigate(Screen.Search.route) },
             colors = CardDefaults.cardColors(
-                containerColor = Color(0xFF6C63FF).copy(alpha = 0.3f)
-            )
+                containerColor = MaterialTheme.colorScheme.surface
+            ),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Default.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    "Search products...",
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        // Best Deal Banner
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .height(160.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.onBackground
+            ),
+            shape = RoundedCornerShape(16.dp)
         ) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -788,28 +1115,32 @@ fun HomeScreen(navController: NavHostController) {
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(16.dp)
+                    modifier = Modifier.padding(20.dp)
                 ) {
                     Text(
-                        "🎉 Special Offer",
-                        style = MaterialTheme.typography.headlineMedium,
+                        "Best Deals Today",
+                        style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = MaterialTheme.colorScheme.background
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        "Up to 50% OFF on Electronics",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color.White.copy(alpha = 0.9f)
+                        "Up to 70% OFF",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.background
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(
-                        onClick = { navController.navigate(Screen.ProductList.route) },
+                        onClick = { navController.navigate(Screen.Deals.route) },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White
+                            containerColor = MaterialTheme.colorScheme.background,
+                            contentColor = MaterialTheme.colorScheme.onBackground
                         )
                     ) {
-                        Text("Shop Now", color = Color(0xFF6C63FF))
+                        Text("View Deals", fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(Icons.Default.ArrowForward, null, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -817,24 +1148,42 @@ fun HomeScreen(navController: NavHostController) {
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Categories Section
-        Text(
-            "Categories",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 16.dp),
-            color = Color.White
-        )
+        // Categories
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Categories",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            TextButton(onClick = { navController.navigate(Screen.Categories.route) }) {
+                Text(
+                    "See All",
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Icon(
+                    Icons.Default.ChevronRight,
+                    null,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.height(12.dp))
 
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(categories) { category ->
+            items(categories.take(6)) { category ->
                 CategoryCard(category) {
-                    navController.navigate(Screen.ProductList.route)
+                    navController.navigate(Screen.ProductList.createRoute(category.name))
                 }
             }
         }
@@ -845,64 +1194,69 @@ fun HomeScreen(navController: NavHostController) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                "🔥 Trending Products",
+                "Trending Now",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = MaterialTheme.colorScheme.onBackground
             )
-            TextButton(onClick = { navController.navigate(Screen.ProductList.route) }) {
-                Text("See All", color = Color(0xFF6C63FF))
+            TextButton(onClick = { navController.navigate(Screen.ProductList.createRoute("All")) }) {
+                Text(
+                    "See All",
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Icon(
+                    Icons.Default.ChevronRight,
+                    null,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             items(products.take(10)) { product ->
-                ProductCard(product) {
-                    navController.navigate("productDetail/${product.id}")
+                ProductCard(product, appState) {
+                    navController.navigate(Screen.ProductDetail.createRoute(product.id))
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Best Deals
+        // Best Prices
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                "💰 Best Deals",
+                "Best Prices",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = MaterialTheme.colorScheme.onBackground
             )
-            TextButton(onClick = { navController.navigate(Screen.ProductList.route) }) {
-                Text("See All", color = Color(0xFF6C63FF))
-            }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier.padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            products.take(5).forEach { product ->
-                HorizontalProductCard(product) {
-                    navController.navigate("productDetail/${product.id}")
+            products.sortedBy { it.price }.take(5).forEach { product ->
+                HorizontalProductCard(product, appState) {
+                    navController.navigate(Screen.ProductDetail.createRoute(product.id))
                 }
             }
         }
@@ -911,10 +1265,62 @@ fun HomeScreen(navController: NavHostController) {
     }
 }
 
+// ==================== DEALS SCREEN ====================
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DealsScreen(navController: NavHostController, appState: AppState) {
+    val deals = remember { MockData.generateProducts(30).filter { it.discount > 40 } }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        // Header
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 2.dp
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Best Deals",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    "${deals.size} offers",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                )
+            }
+        }
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            contentPadding = PaddingValues(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(deals) { product ->
+                ProductCard(product, appState) {
+                    navController.navigate(Screen.ProductDetail.createRoute(product.id))
+                }
+            }
+        }
+    }
+}
+
 // ==================== SEARCH SCREEN ====================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SearchScreen(navController: NavHostController) {
+fun SearchScreen(navController: NavHostController, appState: AppState) {
     var searchQuery by remember { mutableStateOf("") }
     var isSearching by remember { mutableStateOf(false) }
     val allProducts = remember { MockData.generateProducts(100) }
@@ -928,84 +1334,72 @@ fun SearchScreen(navController: NavHostController) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0F0F1E))
+            .background(MaterialTheme.colorScheme.background)
     ) {
         // Search Header
         Surface(
-            color = Color(0xFF1A1A2E),
-            shadowElevation = 4.dp
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 2.dp
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp)
+                    .padding(20.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.Default.ArrowBack, null, tint = Color.White)
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = {
-                            searchQuery = it
-                            if (it.isNotEmpty()) {
-                                isSearching = true
-                                coroutineScope.launch {
-                                    delay(500)
-                                    searchResults = allProducts.filter { product ->
-                                        product.name.contains(it, ignoreCase = true) ||
-                                                product.category.contains(it, ignoreCase = true) ||
-                                                product.seller.contains(it, ignoreCase = true)
-                                    }
-                                    isSearching = false
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = {
+                        searchQuery = it
+                        if (it.isNotEmpty()) {
+                            isSearching = true
+                            coroutineScope.launch {
+                                delay(500)
+                                searchResults = allProducts.filter { product ->
+                                    product.name.contains(it, ignoreCase = true) ||
+                                            product.category.contains(it, ignoreCase = true) ||
+                                            product.seller.contains(it, ignoreCase = true)
                                 }
-                            } else {
+                                isSearching = false
+                            }
+                        } else {
+                            searchResults = emptyList()
+                        }
+                    },
+                    placeholder = { Text("Search products...") },
+                    leadingIcon = { Icon(Icons.Default.Search, null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = {
+                                searchQuery = ""
                                 searchResults = emptyList()
+                            }) {
+                                Icon(Icons.Default.Close, null)
                             }
-                        },
-                        placeholder = { Text("Search products...") },
-                        leadingIcon = { Icon(Icons.Default.Search, null) },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = {
-                                    searchQuery = ""
-                                    searchResults = emptyList()
-                                }) {
-                                    Icon(Icons.Default.Close, null)
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(24.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color(0xFF6C63FF),
-                            unfocusedBorderColor = Color.Gray
-                        )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.onBackground,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline
                     )
-                }
+                )
             }
         }
 
         if (searchQuery.isEmpty()) {
-            // Recent Searches
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp)
+                    .padding(20.dp)
             ) {
                 Text(
                     "Recent Searches",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = MaterialTheme.colorScheme.onBackground
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -1017,7 +1411,7 @@ fun SearchScreen(navController: NavHostController) {
                             .padding(vertical = 4.dp)
                             .clickable { searchQuery = search },
                         colors = CardDefaults.cardColors(
-                            containerColor = Color(0xFF1A1A2E)
+                            containerColor = MaterialTheme.colorScheme.surface
                         )
                     ) {
                         Row(
@@ -1031,61 +1425,31 @@ fun SearchScreen(navController: NavHostController) {
                                 Icon(
                                     Icons.Default.History,
                                     contentDescription = null,
-                                    tint = Color.Gray
+                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
-                                Text(search, color = Color.White)
+                                Text(search, color = MaterialTheme.colorScheme.onSurface)
                             }
                             Icon(
-                                Icons.Default.TrendingUp,
+                                Icons.Default.NorthWest,
                                 contentDescription = null,
-                                tint = Color(0xFF6C63FF)
+                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                Text(
-                    "Popular Categories",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                MockData.getCategories().forEach { category ->
-                    CategoryListItem(category) {
-                        navController.navigate(Screen.ProductList.route)
-                    }
-                }
             }
         } else {
-            // Search Results
             if (isSearching) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(color = Color(0xFF6C63FF))
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.onBackground)
                 }
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    contentPadding = PaddingValues(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(searchResults) { product ->
-                        ProductCard(product) {
-                            navController.navigate("productDetail/${product.id}")
-                        }
-                    }
-                }
-
-                if (searchResults.isEmpty() && !isSearching) {
+                if (searchResults.isEmpty()) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
@@ -1095,14 +1459,27 @@ fun SearchScreen(navController: NavHostController) {
                                 Icons.Default.SearchOff,
                                 contentDescription = null,
                                 modifier = Modifier.size(64.dp),
-                                tint = Color.Gray
+                                tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f)
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
                                 "No products found",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = Color.Gray
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
                             )
+                        }
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        contentPadding = PaddingValues(20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(searchResults) { product ->
+                            ProductCard(product, appState) {
+                                navController.navigate(Screen.ProductDetail.createRoute(product.id))
+                            }
                         }
                     }
                 }
@@ -1110,6 +1487,8 @@ fun SearchScreen(navController: NavHostController) {
         }
     }
 }
+
+// Continue in next part...
 
 // ==================== CATEGORIES SCREEN ====================
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1120,72 +1499,39 @@ fun CategoriesScreen(navController: NavHostController) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0F0F1E))
+            .background(MaterialTheme.colorScheme.background)
     ) {
-        // Header
         Surface(
-            color = Color(0xFF1A1A2E),
-            shadowElevation = 4.dp
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 2.dp
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                IconButton(onClick = { navController.popBackStack() }) {
+                    Icon(Icons.Default.ArrowBack, null)
+                }
                 Text(
                     "All Categories",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         }
 
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(categories) { category ->
-                Card(
-                    modifier = Modifier
-                        .aspectRatio(1f)
-                        .clickable { navController.navigate(Screen.ProductList.route) },
-                    colors = CardDefaults.cardColors(
-                        containerColor = Color(0xFF1A1A2E)
-                    ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = category.icon,
-                            contentDescription = category.name,
-                            modifier = Modifier.size(48.dp),
-                            tint = Color(0xFF6C63FF)
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            category.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            "${category.productCount} items",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.Gray
-                        )
-                    }
+                CategoryCardLarge(category) {
+                    navController.navigate(Screen.ProductList.createRoute(category.name))
                 }
             }
         }
@@ -1195,87 +1541,91 @@ fun CategoriesScreen(navController: NavHostController) {
 // ==================== PRODUCT LIST SCREEN ====================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProductListScreen(navController: NavHostController) {
-    val allProducts = remember { MockData.generateProducts(50) }
+fun ProductListScreen(
+    navController: NavHostController,
+    appState: AppState,
+    category: String
+) {
+    val allProducts = remember {
+        if (category == "All") MockData.generateProducts(50)
+        else MockData.generateProducts(50, category)
+    }
     var products by remember { mutableStateOf(allProducts) }
     var selectedSort by remember { mutableStateOf(SortOption.POPULARITY) }
     var showSortMenu by remember { mutableStateOf(false) }
-    var showFilterMenu by remember { mutableStateOf(false) }
     var gridView by remember { mutableStateOf(true) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0F0F1E))
+            .background(MaterialTheme.colorScheme.background)
     ) {
-        // Header
         Surface(
-            color = Color(0xFF1A1A2E),
-            shadowElevation = 4.dp
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 2.dp
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            Column {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(20.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { navController.popBackStack() }) {
-                            Icon(Icons.Default.ArrowBack, null, tint = Color.White)
+                            Icon(Icons.Default.ArrowBack, null)
                         }
-                        Text(
-                            "Products (${products.size})",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
+                        Column {
+                            Text(
+                                category,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "${products.size} products",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                            )
+                        }
                     }
 
                     Row {
                         IconButton(onClick = { gridView = !gridView }) {
                             Icon(
-                                if (gridView) Icons.Default.List else Icons.Default.GridView,
-                                contentDescription = "Toggle View",
-                                tint = Color.White
+                                if (gridView) Icons.Default.ViewList else Icons.Default.GridView,
+                                contentDescription = "Toggle View"
                             )
-                        }
-                        IconButton(onClick = { navController.navigate(Screen.Cart.route) }) {
-                            Icon(Icons.Default.ShoppingCart, null, tint = Color.White)
                         }
                     }
                 }
 
-                // Sort and Filter Row
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Sort Button
                     OutlinedButton(
                         onClick = { showSortMenu = true },
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = Color(0xFF6C63FF).copy(alpha = 0.2f)
-                        )
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
                         Icon(Icons.Default.Sort, null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Sort")
                     }
 
-                    // Filter Button
                     OutlinedButton(
-                        onClick = { showFilterMenu = true },
+                        onClick = { /* Filter */ },
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = Color(0xFFFF6584).copy(alpha = 0.2f)
-                        )
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
                         Icon(Icons.Default.FilterList, null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -1285,35 +1635,33 @@ fun ProductListScreen(navController: NavHostController) {
             }
         }
 
-        // Product Grid/List
         if (gridView) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(20.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(products) { product ->
-                    ProductCard(product) {
-                        navController.navigate("productDetail/${product.id}")
+                    ProductCard(product, appState) {
+                        navController.navigate(Screen.ProductDetail.createRoute(product.id))
                     }
                 }
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(products) { product ->
-                    HorizontalProductCard(product) {
-                        navController.navigate("productDetail/${product.id}")
+                    HorizontalProductCard(product, appState) {
+                        navController.navigate(Screen.ProductDetail.createRoute(product.id))
                     }
                 }
             }
         }
     }
 
-    // Sort Menu
     if (showSortMenu) {
         SortBottomSheet(
             selectedSort = selectedSort,
@@ -1325,6 +1673,7 @@ fun ProductListScreen(navController: NavHostController) {
                     SortOption.RATING -> allProducts.sortedByDescending { it.rating }
                     SortOption.POPULARITY -> allProducts.sortedByDescending { it.reviews }
                     SortOption.NEWEST -> allProducts.reversed()
+                    SortOption.DISCOUNT -> allProducts.sortedByDescending { it.discount }
                 }
                 showSortMenu = false
             },
@@ -1336,25 +1685,28 @@ fun ProductListScreen(navController: NavHostController) {
 // ==================== PRODUCT DETAIL SCREEN ====================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProductDetailScreen(navController: NavHostController, productId: Int) {
+fun ProductDetailScreen(
+    navController: NavHostController,
+    appState: AppState,
+    productId: Int
+) {
     val product = remember {
         MockData.generateProducts().find { it.id == productId }
             ?: MockData.generateProducts().first()
     }
-    var isFavorite by remember { mutableStateOf(false) }
+    val isFavorite = appState.favorites.contains(product.id)
     val context = LocalContext.current
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0F0F1E))
+            .background(MaterialTheme.colorScheme.background)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
         ) {
-            // Image Section
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1367,7 +1719,6 @@ fun ProductDetailScreen(navController: NavHostController, productId: Int) {
                     contentScale = ContentScale.Crop
                 )
 
-                // Top Bar
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1377,22 +1728,22 @@ fun ProductDetailScreen(navController: NavHostController, productId: Int) {
                     IconButton(
                         onClick = { navController.popBackStack() },
                         modifier = Modifier
-                            .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+                            .background(MaterialTheme.colorScheme.surface, CircleShape)
                     ) {
-                        Icon(Icons.Default.ArrowBack, null, tint = Color.White)
+                        Icon(Icons.Default.ArrowBack, null)
                     }
 
                     Row {
                         IconButton(
-                            onClick = { isFavorite = !isFavorite },
+                            onClick = { appState.toggleFavorite(product.id) },
                             modifier = Modifier
-                                .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+                                .background(MaterialTheme.colorScheme.surface, CircleShape)
                         ) {
                             Icon(
                                 if (isFavorite) Icons.Default.Favorite
                                 else Icons.Default.FavoriteBorder,
                                 contentDescription = null,
-                                tint = if (isFavorite) Color.Red else Color.White
+                                tint = if (isFavorite) Color.Red else MaterialTheme.colorScheme.onSurface
                             )
                         }
 
@@ -1401,14 +1752,13 @@ fun ProductDetailScreen(navController: NavHostController, productId: Int) {
                         IconButton(
                             onClick = { /* Share */ },
                             modifier = Modifier
-                                .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+                                .background(MaterialTheme.colorScheme.surface, CircleShape)
                         ) {
-                            Icon(Icons.Default.Share, null, tint = Color.White)
+                            Icon(Icons.Default.Share, null)
                         }
                     }
                 }
 
-                // Discount Badge
                 if (product.discount > 0) {
                     Box(
                         modifier = Modifier
@@ -1426,23 +1776,20 @@ fun ProductDetailScreen(navController: NavHostController, productId: Int) {
                 }
             }
 
-            // Product Info
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp)
+                    .padding(20.dp)
             ) {
-                // Name
                 Text(
                     product.name,
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = MaterialTheme.colorScheme.onBackground
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Rating and Reviews
                 Row(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1458,14 +1805,12 @@ fun ProductDetailScreen(navController: NavHostController, productId: Int) {
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         "${product.rating} (${product.reviews} reviews)",
-                        color = Color.Gray,
-                        style = MaterialTheme.typography.bodyMedium
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
                     )
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Price
                 Row(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1473,100 +1818,100 @@ fun ProductDetailScreen(navController: NavHostController, productId: Int) {
                         "৳${String.format("%.0f", product.price)}",
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF6C63FF)
+                        color = MaterialTheme.colorScheme.onBackground
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         "৳${String.format("%.0f", product.originalPrice)}",
                         style = MaterialTheme.typography.bodyLarge,
-                        color = Color.Gray,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f),
                         textDecoration = TextDecoration.LineThrough
                     )
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Seller Info
-                Card(
+                // Compare Prices Button
+                OutlinedButton(
+                    onClick = {
+                        navController.navigate(Screen.PriceComparison.createRoute(product.id))
+                    },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = Color(0xFF1A1A2E)
-                    )
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onBackground
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                "Sold by",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.Gray
-                            )
-                            Text(
-                                product.seller,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Text(
-                                product.location,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.Gray
-                            )
-                        }
-
-                        Icon(
-                            Icons.Default.Store,
-                            contentDescription = null,
-                            tint = Color(0xFF6C63FF),
-                            modifier = Modifier.size(48.dp)
-                        )
-                    }
+                    Icon(Icons.Default.CompareArrows, null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Compare Prices from ${MockData.sellers.size} Sellers")
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Stock Status
-                Row(
+                Card(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            if (product.inStock) Icons.Default.CheckCircle
-                            else Icons.Default.Cancel,
-                            contentDescription = null,
-                            tint = if (product.inStock) Color.Green else Color.Red,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            if (product.inStock) "In Stock" else "Out of Stock",
-                            color = if (product.inStock) Color.Green else Color.Red,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    Text(
-                        "Category: ${product.category}",
-                        color = Color.Gray,
-                        style = MaterialTheme.typography.bodyMedium
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
                     )
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text(
+                                    "Sold by",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                )
+                                Text(
+                                    product.seller,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    product.location,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                )
+                            }
+
+                            Column(horizontalAlignment = Alignment.End) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        if (product.inStock) Icons.Default.CheckCircle
+                                        else Icons.Default.Cancel,
+                                        contentDescription = null,
+                                        tint = if (product.inStock) Color.Green else Color.Red,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        if (product.inStock) "In Stock" else "Out of Stock",
+                                        color = if (product.inStock) Color.Green else Color.Red,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    product.deliveryTime,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // Description
                 Text(
                     "Description",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    fontWeight = FontWeight.Bold
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -1574,37 +1919,41 @@ fun ProductDetailScreen(navController: NavHostController, productId: Int) {
                 Text(
                     product.description,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.Gray,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
                     lineHeight = 24.sp
                 )
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // Features
                 Text(
-                    "Key Features",
+                    "Features",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    fontWeight = FontWeight.Bold
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
 
                 listOf(
-                    "✓ 100% Original Product",
-                    "✓ Fast Delivery in Dhaka",
-                    "✓ Cash on Delivery Available",
-                    "✓ 7 Days Return Policy",
-                    "✓ Warranty Included"
-                ).forEach { feature ->
+                    Icons.Default.Verified to "100% Original Product",
+                    Icons.Default.LocalShipping to "Fast Delivery",
+                    Icons.Default.Payment to "Cash on Delivery",
+                    Icons.Default.Replay to "7 Days Return",
+                    Icons.Default.Security to "Warranty Included"
+                ).forEach { (icon, text) ->
                     Row(
-                        modifier = Modifier.padding(vertical = 4.dp),
+                        modifier = Modifier.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Icon(
+                            icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            feature,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.Gray
+                            text,
+                            style = MaterialTheme.typography.bodyMedium
                         )
                     }
                 }
@@ -1613,29 +1962,28 @@ fun ProductDetailScreen(navController: NavHostController, productId: Int) {
             }
         }
 
-        // Bottom Action Buttons
         Surface(
             modifier = Modifier.align(Alignment.BottomCenter),
-            color = Color(0xFF1A1A2E),
+            color = MaterialTheme.colorScheme.surface,
             shadowElevation = 8.dp
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(20.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedButton(
-                    onClick = { navController.navigate(Screen.Cart.route) },
+                    onClick = { appState.addToCart(product) },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = Color(0xFF6C63FF)
+                        contentColor = MaterialTheme.colorScheme.onSurface
                     ),
-                    border = BorderStroke(2.dp, Color(0xFF6C63FF))
+                    border = BorderStroke(2.dp, MaterialTheme.colorScheme.onSurface)
                 ) {
                     Icon(Icons.Default.ShoppingCart, null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Add to Cart")
+                    Text("Add")
                 }
 
                 Button(
@@ -1645,52 +1993,264 @@ fun ProductDetailScreen(navController: NavHostController, productId: Int) {
                     },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF6C63FF)
+                        containerColor = MaterialTheme.colorScheme.onBackground,
+                        contentColor = MaterialTheme.colorScheme.background
                     )
                 ) {
-                    Icon(Icons.Default.ShoppingBag, null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Buy Now")
+                    Text("Buy Now", fontWeight = FontWeight.Bold)
                 }
             }
         }
     }
 }
 
-// ==================== FAVORITES SCREEN ====================
+// ==================== PRICE COMPARISON SCREEN ====================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FavoritesScreen(navController: NavHostController) {
-    val favoriteProducts = remember { MockData.generateProducts(10) }
+fun PriceComparisonScreen(navController: NavHostController, productId: Int) {
+    val product = remember {
+        MockData.generateProducts().find { it.id == productId }
+            ?: MockData.generateProducts().first()
+    }
+    val comparisons = remember { MockData.generatePriceComparisons(productId) }
+    val context = LocalContext.current
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0F0F1E))
+            .background(MaterialTheme.colorScheme.background)
     ) {
-        // Header
         Surface(
-            color = Color(0xFF1A1A2E),
-            shadowElevation = 4.dp
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 2.dp
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { navController.popBackStack() }) {
+                    Icon(Icons.Default.ArrowBack, null)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Price Comparison",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Compare from ${comparisons.size} sellers",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
+                }
+            }
+        }
+
+        LazyColumn(
+            contentPadding = PaddingValues(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp)
+                    ) {
+                        AsyncImage(
+                            model = product.image,
+                            contentDescription = product.name,
+                            modifier = Modifier
+                                .size(80.dp)
+                                .clip(RoundedCornerShape(8.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                product.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                product.category,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Text(
+                    "Best Deals",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+            }
+
+            itemsIndexed(comparisons) { index, comparison ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(comparison.url))
+                            context.startActivity(intent)
+                        },
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (index == 0)
+                            MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f)
+                        else MaterialTheme.colorScheme.surface
+                    ),
+                    border = if (index == 0) BorderStroke(2.dp, MaterialTheme.colorScheme.onBackground)
+                    else null
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            if (index == 0) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Default.Verified,
+                                        contentDescription = null,
+                                        tint = Color(0xFF4CAF50),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        "Best Price",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF4CAF50),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                            }
+                            Text(
+                                comparison.seller,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.Star,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFFD700),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    String.format("%.1f", comparison.rating),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    Icons.Default.LocalShipping,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    comparison.deliveryTime,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                )
+                            }
+                        }
+
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                "৳${String.format("%.0f", comparison.price)}",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            if (index == 0) {
+                                val savings = comparisons.last().price - comparison.price
+                                Text(
+                                    "Save ৳${String.format("%.0f", savings)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF4CAF50),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    if (comparison.inStock) Icons.Default.CheckCircle
+                                    else Icons.Default.Cancel,
+                                    contentDescription = null,
+                                    tint = if (comparison.inStock) Color.Green else Color.Red,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    if (comparison.inStock) "In Stock" else "Out of Stock",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (comparison.inStock) Color.Green else Color.Red
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Continue with remaining screens...
+
+// ==================== FAVORITES SCREEN ====================
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FavoritesScreen(navController: NavHostController, appState: AppState) {
+    val allProducts = remember { MockData.generateProducts() }
+    val favoriteProducts = allProducts.filter { appState.favorites.contains(it.id) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 2.dp
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "My Favorites ❤️",
+                    "Favorites",
                     style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    fontWeight = FontWeight.Bold
                 )
-
                 Text(
                     "${favoriteProducts.size} items",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.Gray
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
             }
         }
@@ -1705,32 +2265,32 @@ fun FavoritesScreen(navController: NavHostController) {
                         Icons.Default.FavoriteBorder,
                         contentDescription = null,
                         modifier = Modifier.size(80.dp),
-                        tint = Color.Gray
+                        tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f)
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         "No favorites yet",
                         style = MaterialTheme.typography.titleLarge,
-                        color = Color.Gray
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         "Start adding products to your favorites",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.Gray
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f)
                     )
                 }
             }
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(20.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(favoriteProducts) { product ->
-                    ProductCard(product, showFavorite = true) {
-                        navController.navigate("productDetail/${product.id}")
+                    ProductCard(product, appState) {
+                        navController.navigate(Screen.ProductDetail.createRoute(product.id))
                     }
                 }
             }
@@ -1741,35 +2301,33 @@ fun FavoritesScreen(navController: NavHostController) {
 // ==================== CART SCREEN ====================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CartScreen(navController: NavHostController) {
-    val cartItems = remember { MockData.generateProducts(5) }
+fun CartScreen(navController: NavHostController, appState: AppState) {
+    val cartItems = appState.cartItems
     val total = cartItems.sumOf { it.price }
     val context = LocalContext.current
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0F0F1E))
+            .background(MaterialTheme.colorScheme.background)
     ) {
-        // Header
         Surface(
-            color = Color(0xFF1A1A2E),
-            shadowElevation = 4.dp
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 2.dp
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = { navController.popBackStack() }) {
-                    Icon(Icons.Default.ArrowBack, null, tint = Color.White)
+                    Icon(Icons.Default.ArrowBack, null)
                 }
                 Text(
                     "Shopping Cart",
                     style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
@@ -1784,59 +2342,65 @@ fun CartScreen(navController: NavHostController) {
                         Icons.Default.ShoppingCart,
                         contentDescription = null,
                         modifier = Modifier.size(80.dp),
-                        tint = Color.Gray
+                        tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.4f)
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         "Your cart is empty",
                         style = MaterialTheme.typography.titleLarge,
-                        color = Color.Gray
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
                     )
                 }
             }
         } else {
             Column(modifier = Modifier.weight(1f)) {
                 LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(cartItems) { product ->
-                        CartItemCard(product) {
-                            navController.navigate("productDetail/${product.id}")
-                        }
+                        CartItemCard(product, appState)
                     }
                 }
             }
 
-            // Checkout Section
             Surface(
-                color = Color(0xFF1A1A2E),
+                color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 8.dp
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp)
+                        .padding(20.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Subtotal:", color = Color.Gray)
-                        Text("৳${String.format("%.0f", total)}", color = Color.White)
+                        Text(
+                            "Subtotal:",
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                        )
+                        Text(
+                            "৳${String.format("%.0f", total)}",
+                            fontWeight = FontWeight.Bold
+                        )
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Delivery:", color = Color.Gray)
-                        Text("৳60", color = Color.White)
+                        Text(
+                            "Delivery:",
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                        )
+                        Text("৳60", fontWeight = FontWeight.Bold)
                     }
 
                     Divider(
                         modifier = Modifier.padding(vertical = 12.dp),
-                        color = Color.Gray
+                        color = MaterialTheme.colorScheme.outline
                     )
 
                     Row(
@@ -1846,14 +2410,12 @@ fun CartScreen(navController: NavHostController) {
                         Text(
                             "Total:",
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            fontWeight = FontWeight.Bold
                         )
                         Text(
                             "৳${String.format("%.0f", total + 60)}",
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF6C63FF)
+                            fontWeight = FontWeight.Bold
                         )
                     }
 
@@ -1869,17 +2431,12 @@ fun CartScreen(navController: NavHostController) {
                             .fillMaxWidth()
                             .height(56.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF6C63FF)
+                            containerColor = MaterialTheme.colorScheme.onBackground,
+                            contentColor = MaterialTheme.colorScheme.background
                         ),
-                        shape = RoundedCornerShape(16.dp)
+                        shape = RoundedCornerShape(12.dp)
                     ) {
-                        Icon(Icons.Default.ShoppingBag, null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            "Proceed to Checkout",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text("Proceed to Checkout", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1890,23 +2447,18 @@ fun CartScreen(navController: NavHostController) {
 // ==================== PROFILE SCREEN ====================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProfileScreen(navController: NavHostController) {
+fun ProfileScreen(navController: NavHostController, appState: AppState) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0F0F1E))
+            .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
     ) {
-        // Header with gradient
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(200.dp)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color(0xFF6C63FF), Color(0xFFFF6584))
-                    )
-                )
+                .background(MaterialTheme.colorScheme.onBackground)
         ) {
             Column(
                 modifier = Modifier
@@ -1918,70 +2470,65 @@ fun ProfileScreen(navController: NavHostController) {
                 Box(
                     modifier = Modifier
                         .size(80.dp)
-                        .background(Color.White, CircleShape),
+                        .background(MaterialTheme.colorScheme.background, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Default.Person,
                         contentDescription = null,
                         modifier = Modifier.size(40.dp),
-                        tint = Color(0xFF6C63FF)
+                        tint = MaterialTheme.colorScheme.onBackground
                     )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    "Admin User",
+                    appState.currentUser?.name ?: "User",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = MaterialTheme.colorScheme.background
                 )
 
                 Text(
-                    "admin@pricecomparison.com",
+                    appState.currentUser?.email ?: "user@email.com",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.8f)
+                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.8f)
                 )
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Profile Options
         ProfileOption(
             icon = Icons.Default.ShoppingBag,
             title = "My Orders",
             subtitle = "Track your orders"
-        ) {
-            navController.navigate(Screen.ProductList.route)
-        }
+        ) {}
 
         ProfileOption(
             icon = Icons.Default.Favorite,
             title = "Favorites",
-            subtitle = "${MockData.generateProducts(10).size} items"
+            subtitle = "${appState.favorites.size} items"
         ) {
             navController.navigate(Screen.Favorites.route)
         }
 
         ProfileOption(
-            icon = Icons.Default.LocationOn,
-            title = "Addresses",
-            subtitle = "Manage delivery addresses"
-        ) {}
-
-        ProfileOption(
-            icon = Icons.Default.Payment,
-            title = "Payment Methods",
-            subtitle = "Manage your payment methods"
-        ) {}
+            icon = Icons.Default.LocalOffer,
+            title = "Best Deals",
+            subtitle = "Special offers for you"
+        ) {
+            navController.navigate(Screen.Deals.route)
+        }
 
         ProfileOption(
             icon = Icons.Default.Notifications,
             title = "Notifications",
-            subtitle = "Manage notification preferences"
-        ) {}
+            subtitle = "Manage notifications"
+        ) {
+            navController.navigate(Screen.Notifications.route)
+        }
 
         ProfileOption(
             icon = Icons.Default.Settings,
@@ -1994,29 +2541,18 @@ fun ProfileScreen(navController: NavHostController) {
         ProfileOption(
             icon = Icons.Default.Help,
             title = "Help & Support",
-            subtitle = "Get help and support"
-        ) {
-            navController.navigate(Screen.About.route)
-        }
-
-        ProfileOption(
-            icon = Icons.Default.Info,
-            title = "About",
-            subtitle = "App information"
-        ) {
-            navController.navigate(Screen.About.route)
-        }
+            subtitle = "Get help"
+        ) {}
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Logout Button
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
-                .clickable { /* Logout logic */ },
+                .padding(20.dp)
+                .clickable { appState.logout() },
             colors = CardDefaults.cardColors(
-                containerColor = Color.Red.copy(alpha = 0.2f)
+                containerColor = Color.Red.copy(alpha = 0.1f)
             )
         ) {
             Row(
@@ -2039,43 +2575,39 @@ fun ProfileScreen(navController: NavHostController) {
                 )
             }
         }
-
-        Spacer(modifier = Modifier.height(24.dp))
     }
 }
 
 // ==================== SETTINGS SCREEN ====================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(navController: NavHostController) {
+fun SettingsScreen(navController: NavHostController, themeState: MutableState<ThemeMode>) {
     var notificationsEnabled by remember { mutableStateOf(true) }
-    var darkModeEnabled by remember { mutableStateOf(true) }
-    var autoPlayEnabled by remember { mutableStateOf(false) }
+    var priceAlertsEnabled by remember { mutableStateOf(true) }
+    var darkMode by remember { mutableStateOf(themeState.value == ThemeMode.DARK) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0F0F1E))
+            .background(MaterialTheme.colorScheme.background)
     ) {
-        // Header
         Surface(
-            color = Color(0xFF1A1A2E),
-            shadowElevation = 4.dp
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 2.dp
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = { navController.popBackStack() }) {
-                    Icon(Icons.Default.ArrowBack, null, tint = Color.White)
+                    Icon(Icons.Default.ArrowBack, null)
                 }
                 Text(
                     "Settings",
                     style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
@@ -2084,13 +2616,35 @@ fun SettingsScreen(navController: NavHostController) {
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp)
+                .padding(20.dp)
         ) {
             Text(
-                "General",
+                "Appearance",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF6C63FF)
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            SettingSwitch(
+                icon = Icons.Default.DarkMode,
+                title = "Dark Mode",
+                subtitle = "Switch between light and dark theme",
+                checked = darkMode,
+                onCheckedChange = {
+                    darkMode = it
+                    themeState.value = if (it) ThemeMode.DARK else ThemeMode.LIGHT
+                }
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Text(
+                "Notifications",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -2104,54 +2658,23 @@ fun SettingsScreen(navController: NavHostController) {
             )
 
             SettingSwitch(
-                icon = Icons.Default.DarkMode,
-                title = "Dark Mode",
-                subtitle = "Use dark theme",
-                checked = darkModeEnabled,
-                onCheckedChange = { darkModeEnabled = it }
-            )
-
-            SettingSwitch(
-                icon = Icons.Default.PlayArrow,
-                title = "Auto-play Videos",
-                subtitle = "Automatically play product videos",
-                checked = autoPlayEnabled,
-                onCheckedChange = { autoPlayEnabled = it }
+                icon = Icons.Default.PriceChange,
+                title = "Price Alerts",
+                subtitle = "Get notified about price drops",
+                checked = priceAlertsEnabled,
+                onCheckedChange = { priceAlertsEnabled = it }
             )
 
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
-                "Location",
+                "About",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF6C63FF)
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
             )
 
             Spacer(modifier = Modifier.height(12.dp))
-
-            SettingItem(
-                icon = Icons.Default.LocationOn,
-                title = "Current Location",
-                subtitle = "Dhaka, Bangladesh"
-            ) {}
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Text(
-                "App",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF6C63FF)
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            SettingItem(
-                icon = Icons.Default.Language,
-                title = "Language",
-                subtitle = "English"
-            ) {}
 
             SettingItem(
                 icon = Icons.Default.Info,
@@ -2160,167 +2683,118 @@ fun SettingsScreen(navController: NavHostController) {
             ) {}
 
             SettingItem(
-                icon = Icons.Default.Storage,
-                title = "Clear Cache",
-                subtitle = "Free up storage space"
+                icon = Icons.Default.Language,
+                title = "Language",
+                subtitle = "English"
+            ) {}
+
+            SettingItem(
+                icon = Icons.Default.PrivacyTip,
+                title = "Privacy Policy",
+                subtitle = "View privacy policy"
+            ) {}
+
+            SettingItem(
+                icon = Icons.Default.Description,
+                title = "Terms & Conditions",
+                subtitle = "View terms and conditions"
             ) {}
         }
     }
 }
 
-// ==================== ABOUT SCREEN ====================
+// ==================== NOTIFICATIONS SCREEN ====================
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AboutScreen(navController: NavHostController) {
+fun NotificationsScreen(navController: NavHostController) {
+    val notifications = remember {
+        listOf(
+            Triple("Price Drop Alert", "iPhone 14 Pro Max price dropped by 15%", "2 hours ago"),
+            Triple("Order Shipped", "Your order #12345 has been shipped", "1 day ago"),
+            Triple("New Deal", "Flash sale on Electronics - Up to 50% off", "2 days ago")
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0F0F1E))
+            .background(MaterialTheme.colorScheme.background)
     ) {
-        // Header
         Surface(
-            color = Color(0xFF1A1A2E),
-            shadowElevation = 4.dp
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 2.dp
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(20.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = { navController.popBackStack() }) {
-                    Icon(Icons.Default.ArrowBack, null, tint = Color.White)
+                    Icon(Icons.Default.ArrowBack, null)
                 }
                 Text(
-                    "About",
+                    "Notifications",
                     style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        LazyColumn(
+            contentPadding = PaddingValues(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Spacer(modifier = Modifier.height(32.dp))
-
-            Icon(
-                Icons.Default.ShoppingBag,
-                contentDescription = null,
-                modifier = Modifier.size(100.dp),
-                tint = Color(0xFF6C63FF)
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                "Price Comparison",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
-
-            Text(
-                "Version 1.0.0",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.Gray
-            )
-
-            Spacer(modifier = Modifier.height(32.dp))
-
-            Text(
-                "Find the best prices for products in Dhaka, Bangladesh. Compare prices from multiple sellers and save money on your purchases.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = Color.Gray,
-                textAlign = TextAlign.Center,
-                lineHeight = 24.sp
-            )
-
-            Spacer(modifier = Modifier.height(32.dp))
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = Color(0xFF1A1A2E)
-                )
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp)
-                ) {
-                    Text(
-                        "Features",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF6C63FF)
+            items(notifications) { (title, message, time) ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
                     )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    listOf(
-                        "🔍 Smart Product Search",
-                        "💰 Best Price Comparison",
-                        "⭐ Ratings & Reviews",
-                        "🚚 Fast Delivery Tracking",
-                        "❤️ Favorites & Wishlist",
-                        "🛒 Easy Shopping Cart",
-                        "📍 Location-based Results",
-                        "🔔 Price Drop Alerts"
-                    ).forEach { feature ->
-                        Text(
-                            feature,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White,
-                            modifier = Modifier.padding(vertical = 4.dp)
-                        )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .background(
+                                    MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f),
+                                    CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.Notifications,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                time,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+                            )
+                        }
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Text(
-                "Contact Us",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                "📧 support@pricecomparison.com",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.Gray
-            )
-
-            Text(
-                "📱 +880 1234-567890",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.Gray
-            )
-
-            Spacer(modifier = Modifier.height(32.dp))
-
-            Text(
-                "Made with ❤️ in Dhaka",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.Gray
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                "© 2025 Price Comparison App",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.Gray
-            )
-
-            Spacer(modifier = Modifier.height(32.dp))
         }
     }
 }
@@ -2334,9 +2808,9 @@ fun CategoryCard(category: Category, onClick: () -> Unit) {
             .width(120.dp)
             .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF1A1A2E)
+            containerColor = MaterialTheme.colorScheme.surface
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(
             modifier = Modifier
@@ -2348,14 +2822,13 @@ fun CategoryCard(category: Category, onClick: () -> Unit) {
                 imageVector = category.icon,
                 contentDescription = category.name,
                 modifier = Modifier.size(32.dp),
-                tint = Color(0xFF6C63FF)
+                tint = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 category.name,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -2365,46 +2838,41 @@ fun CategoryCard(category: Category, onClick: () -> Unit) {
 }
 
 @Composable
-fun CategoryListItem(category: Category, onClick: () -> Unit) {
+fun CategoryCardLarge(category: Category, onClick: () -> Unit) {
     Card(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .aspectRatio(1f)
             .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF1A1A2E)
-        )
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
             Icon(
                 imageVector = category.icon,
                 contentDescription = category.name,
-                modifier = Modifier.size(40.dp),
-                tint = Color(0xFF6C63FF)
+                modifier = Modifier.size(48.dp),
+                tint = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    category.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Text(
-                    "${category.productCount} products",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.Gray
-                )
-            }
-            Icon(
-                Icons.Default.ChevronRight,
-                contentDescription = null,
-                tint = Color.Gray
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                category.name,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                "${category.productCount} items",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             )
         }
     }
@@ -2413,19 +2881,19 @@ fun CategoryListItem(category: Category, onClick: () -> Unit) {
 @Composable
 fun ProductCard(
     product: Product,
-    showFavorite: Boolean = false,
+    appState: AppState,
     onClick: () -> Unit
 ) {
-    var isFavorite by remember { mutableStateOf(showFavorite) }
+    val isFavorite = appState.favorites.contains(product.id)
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF1A1A2E)
+            containerColor = MaterialTheme.colorScheme.surface
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column {
             Box {
@@ -2456,16 +2924,19 @@ fun ProductCard(
                 }
 
                 IconButton(
-                    onClick = { isFavorite = !isFavorite },
+                    onClick = { appState.toggleFavorite(product.id) },
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(8.dp)
-                        .background(Color.Black.copy(alpha = 0.5f), CircleShape)
+                        .background(
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                            CircleShape
+                        )
                 ) {
                     Icon(
                         if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                         contentDescription = null,
-                        tint = if (isFavorite) Color.Red else Color.White,
+                        tint = if (isFavorite) Color.Red else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -2478,7 +2949,6 @@ fun ProductCard(
                     product.name,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     minLines = 2
@@ -2495,9 +2965,9 @@ fun ProductCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        "${String.format("%.1f", product.rating)} (${product.reviews})",
+                        String.format("%.1f", product.rating),
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.Gray
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
                 }
 
@@ -2506,15 +2976,14 @@ fun ProductCard(
                 Text(
                     "৳${String.format("%.0f", product.price)}",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF6C63FF)
+                    fontWeight = FontWeight.Bold
                 )
 
                 if (product.discount > 0) {
                     Text(
                         "৳${String.format("%.0f", product.originalPrice)}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.Gray,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                         textDecoration = TextDecoration.LineThrough
                     )
                 }
@@ -2524,17 +2993,21 @@ fun ProductCard(
 }
 
 @Composable
-fun HorizontalProductCard(product: Product, onClick: () -> Unit) {
-    var isFavorite by remember { mutableStateOf(false) }
+fun HorizontalProductCard(
+    product: Product,
+    appState: AppState,
+    onClick: () -> Unit
+) {
+    val isFavorite = appState.favorites.contains(product.id)
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF1A1A2E)
+            containerColor = MaterialTheme.colorScheme.surface
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth()
@@ -2576,7 +3049,6 @@ fun HorizontalProductCard(product: Product, onClick: () -> Unit) {
                     product.name,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -2586,7 +3058,7 @@ fun HorizontalProductCard(product: Product, onClick: () -> Unit) {
                 Text(
                     product.seller,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.Gray
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
 
                 Spacer(modifier = Modifier.height(4.dp))
@@ -2600,9 +3072,9 @@ fun HorizontalProductCard(product: Product, onClick: () -> Unit) {
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        "${String.format("%.1f", product.rating)}",
+                        String.format("%.1f", product.rating),
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.Gray
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
                 }
 
@@ -2617,26 +3089,27 @@ fun HorizontalProductCard(product: Product, onClick: () -> Unit) {
                         Text(
                             "৳${String.format("%.0f", product.price)}",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF6C63FF)
+                            fontWeight = FontWeight.Bold
                         )
                         if (product.discount > 0) {
                             Text(
                                 "৳${String.format("%.0f", product.originalPrice)}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.Gray,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                                 textDecoration = TextDecoration.LineThrough
                             )
                         }
                     }
 
                     IconButton(
-                        onClick = { isFavorite = !isFavorite }
+                        onClick = { appState.toggleFavorite(product.id) }
                     ) {
                         Icon(
                             if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                             contentDescription = null,
-                            tint = if (isFavorite) Color.Red else Color.Gray
+                            tint = if (isFavorite) Color.Red else MaterialTheme.colorScheme.onSurface.copy(
+                                alpha = 0.6f
+                            )
                         )
                     }
                 }
@@ -2646,15 +3119,13 @@ fun HorizontalProductCard(product: Product, onClick: () -> Unit) {
 }
 
 @Composable
-fun CartItemCard(product: Product, onClick: () -> Unit) {
+fun CartItemCard(product: Product, appState: AppState) {
     var quantity by remember { mutableStateOf(1) }
 
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF1A1A2E)
+            containerColor = MaterialTheme.colorScheme.surface
         )
     ) {
         Row(
@@ -2678,7 +3149,6 @@ fun CartItemCard(product: Product, onClick: () -> Unit) {
                     product.name,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -2688,7 +3158,7 @@ fun CartItemCard(product: Product, onClick: () -> Unit) {
                 Text(
                     product.seller,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.Gray
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -2701,8 +3171,7 @@ fun CartItemCard(product: Product, onClick: () -> Unit) {
                     Text(
                         "৳${String.format("%.0f", product.price * quantity)}",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF6C63FF)
+                        fontWeight = FontWeight.Bold
                     )
 
                     Row(
@@ -2713,12 +3182,14 @@ fun CartItemCard(product: Product, onClick: () -> Unit) {
                             onClick = { if (quantity > 1) quantity-- },
                             modifier = Modifier
                                 .size(32.dp)
-                                .background(Color(0xFF6C63FF).copy(alpha = 0.3f), CircleShape)
+                                .background(
+                                    MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f),
+                                    CircleShape
+                                )
                         ) {
                             Icon(
                                 Icons.Default.Remove,
                                 contentDescription = null,
-                                tint = Color.White,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -2726,20 +3197,22 @@ fun CartItemCard(product: Product, onClick: () -> Unit) {
                         Text(
                             "$quantity",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            fontWeight = FontWeight.Bold
                         )
 
                         IconButton(
                             onClick = { quantity++ },
                             modifier = Modifier
                                 .size(32.dp)
-                                .background(Color(0xFF6C63FF), CircleShape)
+                                .background(
+                                    MaterialTheme.colorScheme.onBackground,
+                                    CircleShape
+                                )
                         ) {
                             Icon(
                                 Icons.Default.Add,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = MaterialTheme.colorScheme.background,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -2760,10 +3233,10 @@ fun ProfileOption(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(horizontal = 20.dp, vertical = 4.dp)
             .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF1A1A2E)
+            containerColor = MaterialTheme.colorScheme.surface
         )
     ) {
         Row(
@@ -2775,7 +3248,6 @@ fun ProfileOption(
             Icon(
                 icon,
                 contentDescription = null,
-                tint = Color(0xFF6C63FF),
                 modifier = Modifier.size(24.dp)
             )
 
@@ -2785,20 +3257,19 @@ fun ProfileOption(
                 Text(
                     title,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    fontWeight = FontWeight.Bold
                 )
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.Gray
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
             }
 
             Icon(
                 Icons.Default.ChevronRight,
                 contentDescription = null,
-                tint = Color.Gray
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
             )
         }
     }
@@ -2817,7 +3288,7 @@ fun SettingSwitch(
             .fillMaxWidth()
             .padding(vertical = 4.dp),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF1A1A2E)
+            containerColor = MaterialTheme.colorScheme.surface
         )
     ) {
         Row(
@@ -2829,7 +3300,6 @@ fun SettingSwitch(
             Icon(
                 icon,
                 contentDescription = null,
-                tint = Color(0xFF6C63FF),
                 modifier = Modifier.size(24.dp)
             )
 
@@ -2839,13 +3309,12 @@ fun SettingSwitch(
                 Text(
                     title,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    fontWeight = FontWeight.Bold
                 )
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.Gray
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
             }
 
@@ -2853,10 +3322,10 @@ fun SettingSwitch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = Color(0xFF6C63FF),
-                    uncheckedThumbColor = Color.Gray,
-                    uncheckedTrackColor = Color(0xFF1A1A2E)
+                    checkedThumbColor = MaterialTheme.colorScheme.background,
+                    checkedTrackColor = MaterialTheme.colorScheme.onBackground,
+                    uncheckedThumbColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                    uncheckedTrackColor = MaterialTheme.colorScheme.outline
                 )
             )
         }
@@ -2876,7 +3345,7 @@ fun SettingItem(
             .padding(vertical = 4.dp)
             .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xFF1A1A2E)
+            containerColor = MaterialTheme.colorScheme.surface
         )
     ) {
         Row(
@@ -2888,7 +3357,6 @@ fun SettingItem(
             Icon(
                 icon,
                 contentDescription = null,
-                tint = Color(0xFF6C63FF),
                 modifier = Modifier.size(24.dp)
             )
 
@@ -2898,20 +3366,19 @@ fun SettingItem(
                 Text(
                     title,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    fontWeight = FontWeight.Bold
                 )
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.Gray
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
             }
 
             Icon(
                 Icons.Default.ChevronRight,
                 contentDescription = null,
-                tint = Color.Gray
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
             )
         }
     }
@@ -2929,23 +3396,23 @@ fun SortBottomSheet(
         SortOption.PRICE_LOW_TO_HIGH to "Price: Low to High",
         SortOption.PRICE_HIGH_TO_LOW to "Price: High to Low",
         SortOption.RATING to "Highest Rated",
+        SortOption.DISCOUNT to "Highest Discount",
         SortOption.NEWEST to "Newest First"
     )
 
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1A1A2E)
+        containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(20.dp)
         ) {
             Text(
                 "Sort By",
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
+                fontWeight = FontWeight.Bold
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -2958,9 +3425,12 @@ fun SortBottomSheet(
                         .clickable { onSortSelected(option) },
                     colors = CardDefaults.cardColors(
                         containerColor = if (selectedSort == option)
-                            Color(0xFF6C63FF).copy(alpha = 0.3f)
-                        else Color(0xFF0F0F1E)
-                    )
+                            MaterialTheme.colorScheme.onBackground.copy(alpha = 0.1f)
+                        else MaterialTheme.colorScheme.surface
+                    ),
+                    border = if (selectedSort == option)
+                        BorderStroke(2.dp, MaterialTheme.colorScheme.onBackground)
+                    else null
                 ) {
                     Row(
                         modifier = Modifier
@@ -2972,16 +3442,14 @@ fun SortBottomSheet(
                         Text(
                             label,
                             style = MaterialTheme.typography.bodyLarge,
-                            color = if (selectedSort == option)
-                                Color(0xFF6C63FF)
-                            else Color.White
+                            fontWeight = if (selectedSort == option)
+                                FontWeight.Bold else FontWeight.Normal
                         )
 
                         if (selectedSort == option) {
                             Icon(
                                 Icons.Default.Check,
-                                contentDescription = null,
-                                tint = Color(0xFF6C63FF)
+                                contentDescription = null
                             )
                         }
                     }

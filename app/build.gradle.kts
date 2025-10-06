@@ -75,4 +75,17 @@ dependencies {
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+
+    // Coil for image loading
+    implementation("io.coil-kt:coil-compose:2.5.0")
+
+    // Navigation
+    implementation("androidx.navigation:navigation-compose:2.7.6")
+
+    // Extended Icons
+    implementation("androidx.compose.material:material-icons-extended:1.5.4")
+
+    // For Google Sign-In (Optional - uncomment when ready to implement)
+    // implementation("com.google.android.gms:play-services-auth:20.7.0")
+    // implementation("com.google.firebase:firebase-auth-ktx:22.3.1")
 }
